@@ -1,0 +1,837 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>박람회 정리 노트</title>
+<link rel="preconnect" href="https://cdn.jsdelivr.net" />
+<link rel="stylesheet" as="style" crossorigin
+  href="https://cdn.jsdelivr.net/gh/orioncactus/pretendard@v1.3.9/dist/web/static/pretendard.min.css" />
+<script src="https://cdn.tailwindcss.com"></script>
+<script>
+  tailwind.config = {
+    theme: {
+      extend: {
+        fontFamily: { sans: ["Pretendard", "system-ui", "sans-serif"] },
+        animation: {
+          "fade-in": "fadeIn 0.18s ease-out",
+          "slide-up": "slideUp 0.22s cubic-bezier(0.16,1,0.3,1)",
+          "spin-once": "spin 0.4s ease-out",
+        },
+        keyframes: {
+          fadeIn: { "0%": { opacity: 0 }, "100%": { opacity: 1 } },
+          slideUp: { "0%": { opacity: 0, transform: "translateY(24px) scale(0.97)" },
+                     "100%": { opacity: 1, transform: "translateY(0) scale(1)" } },
+        },
+      },
+    },
+  };
+</script>
+<style>
+  * { font-family: "Pretendard", system-ui, sans-serif; }
+  :root { --scrollbar-w: 6px; }
+  ::-webkit-scrollbar { width: var(--scrollbar-w); height: var(--scrollbar-w); }
+  ::-webkit-scrollbar-track { background: #f1f5f9; border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb { background: #cbd5e1; border-radius: 9999px; }
+  ::-webkit-scrollbar-thumb:hover { background: #94a3b8; }
+
+  /* 카드 hover */
+  .booth-card { transition: box-shadow 0.18s, transform 0.18s; }
+  .booth-card:hover { box-shadow: 0 8px 24px rgba(0,0,0,0.12); transform: translateY(-3px); }
+
+  /* 모달 backdrop */
+  #modal-backdrop {
+    transition: opacity 0.18s;
+    backdrop-filter: blur(4px);
+    -webkit-backdrop-filter: blur(4px);
+  }
+  #modal-backdrop.hidden { pointer-events: none; }
+
+  /* 태그 칩 */
+  .tag-chip { transition: background 0.12s, color 0.12s; cursor: pointer; }
+  .tag-chip:hover { filter: brightness(0.92); }
+  .tag-chip.active { ring: 2px; }
+
+  /* 통계 막대 */
+  .stat-bar { transition: width 0.6s cubic-bezier(0.34,1.56,0.64,1); }
+
+  /* 검색 포커스 링 */
+  #search-input:focus { outline: none; box-shadow: 0 0 0 3px rgba(14,111,188,0.25); }
+
+  /* 빈 상태 */
+  #empty-state { animation: fadeIn 0.3s ease-out; }
+
+  /* 모달 패널 */
+  #modal-panel { animation: slideUp 0.22s cubic-bezier(0.16,1,0.3,1); }
+
+  /* 사이드바 필터 체크박스 */
+  .filter-check { accent-color: #0E6FBC; }
+
+  /* 이미지 썸네일 */
+  .thumb-img { transition: opacity 0.15s, transform 0.15s; }
+  .thumb-img:hover { opacity: 0.85; transform: scale(1.04); }
+
+  /* 모바일 사이드바 토글 */
+  #sidebar-toggle { transition: transform 0.2s; }
+  #sidebar-toggle.open { transform: rotate(180deg); }
+</style>
+</head>
+<body class="bg-gray-50 text-gray-800 min-h-screen">
+
+<!-- ───── 헤더 ───── -->
+<header class="bg-white border-b border-gray-200 sticky top-0 z-40 shadow-sm">
+  <div class="max-w-screen-xl mx-auto px-4 py-3 flex items-center justify-between gap-4">
+    <div class="flex items-center gap-3">
+      <span class="text-2xl select-none">📋</span>
+      <div>
+        <h1 class="text-lg font-bold text-gray-900 leading-tight">박람회 정리 노트</h1>
+        <p class="text-xs text-gray-400" id="header-meta"></p>
+      </div>
+    </div>
+    <div class="flex items-center gap-2 text-sm text-gray-500">
+      <span id="visible-count" class="font-semibold text-gray-700"></span>
+      <span>/ <span id="total-count"></span>개 부스</span>
+    </div>
+  </div>
+</header>
+
+<!-- ───── 메인 레이아웃 ───── -->
+<div class="max-w-screen-xl mx-auto px-4 py-5 flex gap-5">
+
+  <!-- 사이드바 -->
+  <aside class="w-64 flex-shrink-0 hidden md:block">
+    <div class="sticky top-20 space-y-4">
+
+      <!-- 검색 (사이드바용 — 모바일에서만) -->
+      <div class="relative md:hidden">
+        <input id="search-input-mobile" type="search" placeholder="회사·제품·태그 검색…"
+          class="w-full pl-9 pr-3 py-2 rounded-xl border border-gray-200 bg-white text-sm shadow-sm" />
+        <span class="absolute left-3 top-2.5 text-gray-400 text-sm">🔍</span>
+      </div>
+
+      <!-- 박람회 필터 -->
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">박람회</p>
+        <div id="exhibition-filters" class="space-y-2"></div>
+      </div>
+
+      <!-- 카테고리 필터 -->
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">카테고리</p>
+        <div id="category-filters" class="space-y-2 max-h-48 overflow-y-auto pr-1"></div>
+      </div>
+
+      <!-- 태그 필터 -->
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">태그</p>
+        <div id="tag-chips" class="flex flex-wrap gap-1.5"></div>
+      </div>
+
+      <!-- 통계 패널 -->
+      <div class="bg-white rounded-xl shadow-sm border border-gray-100 p-4">
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-3">통계</p>
+        <div id="stats-panel" class="space-y-3"></div>
+      </div>
+
+    </div>
+  </aside>
+
+  <!-- 모바일 사이드바 토글 (md 미만) -->
+  <div class="md:hidden w-full" id="mobile-sidebar-wrapper">
+    <button id="mobile-filter-btn"
+      class="w-full flex items-center justify-between px-4 py-2.5 bg-white rounded-xl border border-gray-200 shadow-sm text-sm font-medium text-gray-700 mb-3">
+      <span>🎚️ 필터 &amp; 통계</span>
+      <span id="sidebar-toggle">▾</span>
+    </button>
+    <div id="mobile-sidebar-content" class="hidden bg-white rounded-xl border border-gray-200 shadow-sm p-4 space-y-4 mb-3">
+      <div>
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">박람회</p>
+        <div id="exhibition-filters-mobile" class="space-y-2"></div>
+      </div>
+      <div>
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">카테고리</p>
+        <div id="category-filters-mobile" class="space-y-2 max-h-36 overflow-y-auto pr-1"></div>
+      </div>
+      <div>
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">태그</p>
+        <div id="tag-chips-mobile" class="flex flex-wrap gap-1.5"></div>
+      </div>
+      <div>
+        <p class="text-xs font-semibold text-gray-500 uppercase tracking-wide mb-2">통계</p>
+        <div id="stats-panel-mobile" class="space-y-3"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 메인 콘텐츠 -->
+  <main class="flex-1 min-w-0">
+
+    <!-- 검색 바 + 정렬 -->
+    <div class="flex gap-3 mb-5 hidden md:flex">
+      <div class="relative flex-1">
+        <input id="search-input" type="search" placeholder="회사명·카테고리·제품·설명·태그 검색…"
+          class="w-full pl-10 pr-4 py-3 rounded-xl border border-gray-200 bg-white text-sm shadow-sm"
+          autocomplete="off" spellcheck="false" />
+        <span class="absolute left-3.5 top-3.5 text-gray-400">🔍</span>
+        <kbd class="absolute right-3.5 top-3 text-xs text-gray-300 bg-gray-100 px-1.5 py-0.5 rounded font-mono hidden md:inline">/</kbd>
+      </div>
+      <select id="sort-select"
+        class="px-3 py-2 rounded-xl border border-gray-200 bg-white text-sm shadow-sm text-gray-700 cursor-pointer">
+        <option value="default">박람회 + 페이지순</option>
+        <option value="name">회사명 가나다순</option>
+        <option value="pages_desc">페이지 수 많은순</option>
+        <option value="qr_first">QR 있는 순</option>
+      </select>
+    </div>
+
+    <!-- 카드 그리드 -->
+    <div id="card-grid"
+      class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-3 gap-4">
+    </div>
+
+    <!-- 빈 상태 -->
+    <div id="empty-state" class="hidden flex flex-col items-center justify-center py-24 text-center">
+      <div class="text-6xl mb-4 select-none">🔍</div>
+      <p class="text-lg font-semibold text-gray-500">조건에 맞는 부스가 없습니다</p>
+      <p class="text-sm text-gray-400 mt-1">검색어나 필터를 조정해 보세요</p>
+      <button onclick="resetAllFilters()"
+        class="mt-4 px-4 py-2 bg-blue-600 text-white text-sm rounded-lg hover:bg-blue-700 transition-colors">
+        필터 초기화
+      </button>
+    </div>
+
+  </main>
+</div>
+
+<!-- ───── 모달 ───── -->
+<div id="modal-backdrop"
+  class="hidden fixed inset-0 bg-black/40 z-50 flex items-center justify-center p-4"
+  onclick="closeModal(event)">
+  <div id="modal-panel"
+    class="bg-white rounded-2xl shadow-2xl w-full max-w-2xl max-h-[88vh] overflow-y-auto relative"
+    onclick="event.stopPropagation()">
+
+    <!-- 모달 헤더 -->
+    <div id="modal-header" class="sticky top-0 bg-white z-10 border-b border-gray-100 px-6 pt-5 pb-4 rounded-t-2xl">
+      <button onclick="closeModal()" aria-label="닫기"
+        class="absolute top-4 right-4 text-gray-400 hover:text-gray-700 text-xl w-8 h-8 flex items-center justify-center rounded-full hover:bg-gray-100 transition-colors">✕</button>
+      <div class="flex items-start gap-3 pr-8">
+        <div id="modal-badge" class="mt-0.5 px-2 py-0.5 rounded-full text-xs font-bold flex-shrink-0"></div>
+        <div>
+          <h2 id="modal-title" class="text-xl font-bold text-gray-900 leading-tight"></h2>
+          <p id="modal-subtitle" class="text-sm text-gray-500 mt-0.5"></p>
+        </div>
+      </div>
+    </div>
+
+    <!-- 모달 본문 -->
+    <div class="px-6 py-5 space-y-5" id="modal-body"></div>
+  </div>
+</div>
+
+<!-- ───── 임베드 데이터 ───── -->
+<script id="data" type="application/json">
+{"exhibitions":[{"slug":"semicon_korea_2026","name":"SEMICON Korea 2026","bg":"#FFF4E6","border":"#E8770D","badge_bg":"#E8770D","badge_text":"#FFFFFF","label":"SEMICON"},{"slug":"wis_2026","name":"WIS 2026 (World IT Show)","bg":"#E8F4FF","border":"#0E6FBC","badge_bg":"#0E6FBC","badge_text":"#FFFFFF","label":"WIS"},{"slug":"ai_expo_korea_2026","name":"AI EXPO KOREA 2026","bg":"#F0FFE8","border":"#3FA628","badge_bg":"#3FA628","badge_text":"#FFFFFF","label":"AI EXPO"}],"booths":[{"id":9,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"ZEUS","categories":["반도체장비"],"products":["SR8604 웨이퍼 이송 로봇","Wafer Transfer Robot"],"descriptions":"ZEUS는 반도체 웨이퍼 전공정 환경에 적합한 SR8604 웨이퍼 이송 로봇을 전시한다. 독자적인 평행 링크 암 구조로 대비 약 50% 축소된 설계와 강성 개선을 통해 고속 정밀 이송을 실현한다.","tags":["로봇","반도체장비","웨이퍼 이송","전공정","정밀 이송"],"website":"https://www.globalzeus.com","contact_email":null,"contact_phone":null,"page_numbers":[1],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_001.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":1},{"id":10,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"Nidec","categories":["반도체장비"],"products":["SR8604 Wafer Transfer Robot","4축 AC 서보 모터 (All AC Servo with ABS encoders)","Z축 모터 (Motor with brake)","Auto Wafer Centering (AWC) 시스템"],"descriptions":"Nidec의 SR8604 웨이퍼 전송 로봇은 반도체 제조 공정에서 웨이퍼 이송을 담당하는 정밀 로봇 시스템으로, 높은 속도와 정확도를 제공하며 AWC(Auto Wafer Centering) 기능을 지원한다.","tags":["AWC","SEMI 표준","반도체 장비","서보 모터","웨이퍼 전송 로봇","자동화","정밀 로봇"],"website":"https://www.globalzeus.com","contact_email":null,"contact_phone":null,"page_numbers":[2],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_002.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":1},{"id":11,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"SEMCNS","categories":["반도체장비","반도체공정기술","반도체장비","세라믹 기판"],"products":["Ceramic STF (Space TransFormer) for Semiconductor Wafer Inspection Process","DRAM 제품","HBM 제품","NAND 제품","CIS 제품","Ceramic STF (Space Transformer)","DRAM","HBM","NAND","CIS","SoC","FCC"],"descriptions":"SEMCNS는 반도체 웨이퍼 검사 공정을 위한 세라믹 STF(Space TransFormer) 제품을 주력으로 하는 반도체 장비 회사다. 설계, 기판, 공정, 박막 기술을 통해 DRAM, HBM, NAND, CIS, SoC, FCC 등 다양한 반도체 제품 라인업을 보유하고 있다.\nSEMCNS는 세라믹 기판 기술을 기반으로 반도체 소재 및 제품을 공급하는 회사다. 주요 제품은 Ceramic STF(Space Transformer)이며, DRAM, HBM, NAND 등 다양한 반도체 칩 제품 라인을 보유하고 있다.","tags":["CIS","DRAM","FCC","HBM","NAND","PCB","Probe Card","SoC","Space Transformer","Wafer Tester","고밀도 칩","박막기술","반도체","반도체공정","설계기술","세라믹 STF","세라믹 기판","웨이퍼 검사"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[3,4],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_003.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":2},{"id":12,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"ROKKO Electronics Co., Ltd.","categories":["반도체장비"],"products":["웨이퍼 서포트 수지 접합","BG (Bonding Glass)","CMP (Chemical Mechanical Polishing)","nm레벨 초박화·초평탄화 웨이퍼","SiC 웨이퍼 검사 장비","반도체 검사 장비","SICA88","TXRF","ICP-MS"],"descriptions":"ROKKO Electronics는 웨이퍼 서포트 수지 접합 기술을 통해 내열성과 내약품성을 강화한 반도체 공정 소재를 제공한다. 8인치 BG 및 에피 재생, LT·LN 접합 기판, nm레벨 초박화·초평탄화 웨이퍼 등 첨단 반도체 제조 솔루션을 전문으로 한다.\nROKKO Electronics는 8인치 실리콘 재생 가공 캐패시터 OK 제품을 전시하며, SiC, GaN, AlN 등 다양한 반도체 소재별 가공·검사 일람표를 제공하는 반도체 검사 장비 전문 회사입니다.","tags":["AlN","CMP","GaN","ICP-MS","MEMS","NCG","SiC","TXRF","가공","검사장비","반도체 소재","반도체장비","웨이퍼","접합","초박화","초평탄화"],"website":null,"contact_email":"info@rokkodenshi.com","contact_phone":"+81-65-4508","page_numbers":[5,6],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_005.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":2},{"id":13,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"Besi","categories":["반도체장비"],"products":["9800 TC next-gen die attach for chipset and interposer packages","Advanced Micro-heat Chamber Chipset","Configurable Material Feeding System","Modular Design for R&D and High Volume","High-Resolution Vision Systems","Die bonding equipment","Substrate wafer handling system","Component supply system","Thermal control system","P&P (Pick & Place) capability"],"descriptions":"Besi는 반도체 후공정 장비 전문 기업으로, 9800 TC 다이 어태치 장비와 고급 마이크로-히트 챔버 칩셋을 통해 차세대 패키징 솔루션을 제공한다.\nBesi는 반도체 후공정 장비 전문 회사로, 다이 본딩, 기판 처리, 열 제어 및 정밀 위치 제어 기능을 갖춘 고급 반도체 조립 장비를 제공한다.","tags":["Die bonding","Industry 4.0","Pick and Place","R&D","Thermal control","Wafer handling","고용량 생산","다이 어태치","마이크로-히트 챔버","반도체장비","자동화","패키징","후공정"],"website":"https://www.besi.com","contact_email":"sales@besi.com","contact_phone":null,"page_numbers":[7,8],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_007.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":2},{"id":14,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"SAMICK THK","categories":["반도체장비"],"products":["ROBOT Series (Wafer Transfer)","Industrial Transfer Robot","Robot Controller","Wafer Transfer System","Industrial Automation Equipment"],"descriptions":"SAMICK THK는 웨이퍼 이송, 산업용 이송, 컨트롤러를 포함한 ROBOT Series 제품을 전시하는 반도체 자동화 장비 제조업체다.","tags":["로봇","반도체장비","산업용 로봇","웨이퍼 이송","자동화","컨트롤러"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[9],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_009.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":1},{"id":15,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"MITSUBISHI ELECTRIC","categories":["공장자동화","산업용 IoT"],"products":["FA-IT 통합 솔루션","e-F@ctory","Factory Automation"],"descriptions":"미쓰비시 일렉트릭은 공장자동화(FA) 및 IT 통합 솔루션인 e-F@ctory를 통해 스마트 팩토리 구현을 지원한다. 'Automating the World'라는 슬로건으로 산업 자동화 기술을 제시한다.","tags":["Factory Automation","e-F@ctory","공장자동화","디지털화","산업용 IoT","스마트팩토리"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[10],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_010.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":1},{"id":16,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"MIT","categories":["정밀기계","유압장비"],"products":["유압 모터","유압 펌프","유압 액추에이터"],"descriptions":"MIT는 유압 및 정밀 기계 장비 제조업체로, SEMICON Korea 2026에서 반도체 제조 장비용 고정밀 유압 부품을 전시하고 있다.","tags":["반도체장비","유압장비","정밀기계"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[11],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_011.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":1},{"id":17,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"Moog Industrial","categories":["반도체장비","유압시스템"],"products":["Servo Valve (서보밸브)","Proportional Valve (비례밸브)","Motor (모터)","Pump (펌프)","Manifold (매니폴드)"],"descriptions":"Moog Industrial은 반도체 제조 장비용 정밀 유압 제어 시스템 및 서보밸브, 비례밸브 등 핵심 부품을 공급하는 글로벌 기업이다.","tags":["모터","반도체장비","비례밸브","서보밸브","유압시스템","정밀제어","펌프"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[12],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_012.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":1},{"id":18,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"LumilED","categories":["반도체장비"],"products":["HAEMOND 18D","LED 조명 모듈","광학 부품"],"descriptions":"LumilED는 반도체 및 디스플레이 산업을 위한 고급 LED 조명 솔루션과 광학 부품을 제공하는 회사입니다.","tags":["LED","광학부품","디스플레이","반도체","조명"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[13],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_013.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":1},{"id":19,"exhibition_slug":"semicon_korea_2026","exhibition_name":"SEMICON Korea 2026","canonical_name":"Metrohm","categories":["반도체장비"],"products":["Ion chromatography system","Metrohm o2SET 나노 시스템"],"descriptions":"Metrohm은 이온 크로마토그래피 시스템을 제공하는 분석 장비 회사로, 반도체 산업의 정밀 분석 솔루션을 전시하고 있다.","tags":["반도체","분석장비","측정시스템","크로마토그래피"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[21],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/semicon_korea_2026/page_021.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/semicon_korea_2026.pdf","source_count":1},{"id":20,"exhibition_slug":"wis_2026","exhibition_name":"WIS 2026 (World IT Show)","canonical_name":"dowazo.ai","categories":["AI 상담 플랫폼","AI","소프트웨어"],"products":["AI 임시 컨설턴트","개인 키워드 학습 기능","스토리 관리 시스템","도와조 AI 런칭","도와조 AI MAU 5만 달성","도와조 AI MAU 27만 달성"],"descriptions":"dowazo.ai는 나만의 AI 임시 컨설턴트 플랫폼으로, 사용자의 개인 키워드를 학습하여 맞춤형 상담과 스토리 관리를 제공하는 AI 기반 솔루션이다.\ndowazo.ai는 출시 6개월 만에 MAU 27만을 달성한 AI 기반 소프트웨어 서비스 회사다. 2025년 5월 서비스 런칭 이후 빠른 성장을 기록하고 있으며, 다양한 AI 관련 프로젝트와 스타트업 지원 활동을 진행 중이다.","tags":["AI","MAU","개인화","관악S밸리","상담 플랫폼","소프트웨어","스타트업","챗봇","캠퍼스타운"],"website":"https://dowazo.ai","contact_email":null,"contact_phone":null,"page_numbers":[1,4],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/wis_2026/page_001.png","has_qr":true,"qr_contents":["https://www.dowazo.ai/"],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/wis_2026.pdf","source_count":2},{"id":21,"exhibition_slug":"wis_2026","exhibition_name":"WIS 2026 (World IT Show)","canonical_name":"전북RICE지능화혁신연구센터","categories":["지능형 기술 연구센터","AI/IoT"],"products":["지능청보융합공학","능생공바이오","지능형모빌터","첨단융복합소재","ICT/SW"],"descriptions":"전북RICE지능화혁신연구센터는 지능화 혁신연구 및 재정자 인재양성을 통해 지역산업 신성장동력 창출을 목표로 하는 연구기관이다. 2024년 7월부터 2031년 12월까지 운영되며, 지능과 기술분야 교육과정 설계, 기술융합 전문가 양성, 사회공동연구를 통한 기업 애로기술 해결을 추진한다.","tags":["AI","ICT","IoT","기술융합","소프트웨어","연구센터","지능형 기술","지역혁신"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[10],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/wis_2026/page_010.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/wis_2026.pdf","source_count":1},{"id":22,"exhibition_slug":"wis_2026","exhibition_name":"WIS 2026 (World IT Show)","canonical_name":"Flextudio","categories":["소프트웨어","소프트웨어","모바일 앱 개발 플랫폼","소프트웨어","로우코드 SaaS"],"products":["3D 모델링 및 렌더링 솔루션","Flextudio Development Process","FlexService","FlexDB","모바일 앱 개발 플랫폼","API 연결 서비스","로우코드 SaaS 플랫폼","웹 개발 플랫폼","네이티브 기능 (GPS, PUSH, QR코드)","URL 공유 및 사용자 초대 기능"],"descriptions":"Flextudio는 3D 모델링 및 렌더링 기술을 제공하는 소프트웨어 회사로, WIS 2026 박람회에 참가하고 있습니다.\nFlextudio는 간단하게 모바일 앱을 만들 수 있는 노코드/로우코드 개발 플랫폼이다. 디자인, 개발, 데이터 연결, 사용자 관리의 4단계 프로세스를 통해 빠르고 효율적인 앱 개발을 지원한다.\nFlextudio는 전문가 수준의 모바일 앱을 만드는 로우코드 SaaS 플랫폼이다. 30분 만에 완성되는 나만의 앱 서비스를 제공한다.","tags":["3D 모델링","API","SaaS","노코드","노코드 플랫폼","데이터베이스","디지털 전환","디지털 콘텐츠","렌더링","로우코드","모바일 앱 개발","소프트웨어","소프트웨어 개발","앱 빌더","웹 개발"],"website":"https://flextudio.com","contact_email":null,"contact_phone":null,"page_numbers":[12,13,14],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/wis_2026/page_012.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/wis_2026.pdf","source_count":3},{"id":23,"exhibition_slug":"wis_2026","exhibition_name":"WIS 2026 (World IT Show)","canonical_name":"온센서 AI 반도체 연구센터","categories":["AI반도체","연구센터"],"products":["온센서 AI 반도체","AI 반도체 연구개발","온센서 기술"],"descriptions":"KTT 국립금오공과대학교의 온센서 AI 반도체 연구센터는 AI 반도체 기술 개발 및 연구를 수행하는 학술 기관이다.","tags":["AI","AI반도체","반도체","연구센터","온센서"],"website":null,"contact_email":"ycjang@kumoh.ac.kr, gnlrud1205@kumoh.ac.kr","contact_phone":"054-478-7434, 054-478-7447","page_numbers":[15],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/wis_2026/page_015.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/wis_2026.pdf","source_count":1},{"id":24,"exhibition_slug":"wis_2026","exhibition_name":"WIS 2026 (World IT Show)","canonical_name":"온센서 AI 반도체 연구센터 (On-Sensor AI Semiconductor Research Center)","categories":["반도체","AI칩","센서"],"products":["온센서 AI 반도체","지능형 센서 기술","초저전력 AI 시스템","엣지 AI 프로세싱","센서 신호 처리 칩"],"descriptions":"온센서 AI 반도체 연구센터는 AI 기반 센서 칩 및 초저전력 지능형 반도체 기술을 개발하는 연구기관이다. 2024년부터 2031년까지 진행되는 대규모 연구 프로젝트로 차세대 AI 센서 기술 개발을 목표로 한다.","tags":["AI칩","SCPU","마이크로일렉트로닉스","반도체","센서","신호처리","엣지AI","지능형센서","초저전력"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[19],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/wis_2026/page_019.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/wis_2026.pdf","source_count":1},{"id":25,"exhibition_slug":"wis_2026","exhibition_name":"WIS 2026 (World IT Show)","canonical_name":"Kolleges","categories":["교육기술","디지털 자격증"],"products":["Open Badges (디지털 자격증)","Credential Management System","Website Builder","LMS (Learning Management System)","Blocksoon Integration"],"descriptions":"Kolleges는 디지털 자격증(Open Badges) 기반의 올인원 SaaS 플랫폼을 제공하며, 자동화된 자격증 발급, 웹사이트 빌더, LMS를 통합한 교육 솔루션을 제시한다.","tags":["1EdTech International Standard","LMS","Open Badges","SaaS","교육기술","디지털 자격증","블록체인","자동화"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[20],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/wis_2026/page_020.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/wis_2026.pdf","source_count":1},{"id":26,"exhibition_slug":"wis_2026","exhibition_name":"WIS 2026 (World IT Show)","canonical_name":"Blockspoon","categories":["교육기술","블록체인","디지털 자격증"],"products":["Open Badge Platform","Certificate/Badge System","LMS & Auto-Issuance","Blockchain Specialist Program","CRM & Marketing Analytics"],"descriptions":"Blockspoon은 블록체인 기반의 오픈 배지 플랫폼과 디지털 자격증 발급 시스템을 제공하는 교육기술 회사다. 코드 없이 커스텀 홈페이지, LMS, CRM 마케팅 분석 등을 구축할 수 있는 통합 솔루션을 전시한다.","tags":["CRM","LMS","교육기술","디지털 자격증","마케팅 분석","배지 플랫폼","블록체인","자동 발급"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[23],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/wis_2026/page_023.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/wis_2026.pdf","source_count":1},{"id":1,"exhibition_slug":"ai_expo_korea_2026","exhibition_name":"AI EXPO KOREA 2026","canonical_name":"eworld","categories":["금융기술","모바일 앱"],"products":["탈색하기 (적립금 관리 앱)","Human Benefits (혜택 플랫폼)"],"descriptions":"eworld는 사용자로서 누릴 수 있는 혜택을 한 곳에서 관리할 수 있는 모바일 앱 플랫폼을 제공한다.","tags":["금융기술","모바일 앱","사용자 경험","적립금","혜택 관리"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[1],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/ai_expo_korea_2026_part1/page_001.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/ai_expo_korea_2026_part1.pdf","source_count":1},{"id":2,"exhibition_slug":"ai_expo_korea_2026","exhibition_name":"AI EXPO KOREA 2026","canonical_name":"OPEN NETWORK SYSTEM","categories":["AI 플랫폼","LLM 서비스"],"products":["AI 에이전트 플랫폼","노코드/로우코드 환경 (Drag & Drop)","다양한 LLM 지원 (OpenAI, Azure, Anthropic, Google)","RAG 기능","플러그인 및 API 연동"],"descriptions":"Open Network System은 정확한 AI 오케스트레이터 하나면 기업의 체질을 바꿀 수 있는 AI 에이전트 플랫폼을 제공한다. 노코드 환경, 다양한 LLM 지원, RAG 기능, 워크플로우 자동화 등을 통해 기업의 AI 도입을 간편하게 지원한다.","tags":["AI 에이전트","API 연동","LLM","RAG","노코드/로우코드","엔터프라이즈 AI","워크플로우 자동화"],"website":"https://open-network.co.kr/","contact_email":"ai@open-network.co.kr","contact_phone":null,"page_numbers":[1],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/ai_expo_korea_2026_part2/page_001.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/ai_expo_korea_2026_part2.pdf","source_count":1},{"id":3,"exhibition_slug":"ai_expo_korea_2026","exhibition_name":"AI EXPO KOREA 2026","canonical_name":"World","categories":["사이버보안","디지털신원인증","디지털 신원 인증 (Digital Identity)"],"products":["인간 인증 (Human Verification)","Deep Face","Face Auth","신원 인증정보 (Identity Verification Information)","World ID for People","Human Badge","World ID for Business","World ID Deep Face","World ID Reward"],"descriptions":"World는 인터넷에서 진짜 사람임을 증명하는 디지털 신원인증 솔루션을 제공한다. 160개 이상 국가에서 인증된 World ID를 통해 온라인 보안과 사용자 신뢰를 확보할 수 있다.\nWorld는 디지털 신원 인증 솔루션을 제공하는 회사로, 개인용 World ID와 기업용 솔루션을 통해 안전하고 신뢰성 있는 신원 확인 서비스를 제공합니다.","tags":["AI 기술","Deep Face","Face Authentication","디지털 신원","디지털신원인증","보안","사이버보안","생체 인증","생체인증","신원 확인","온라인보안"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[3,4],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/ai_expo_korea_2026_part1/page_003.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/ai_expo_korea_2026_part1.pdf","source_count":2},{"id":4,"exhibition_slug":"ai_expo_korea_2026","exhibition_name":"AI EXPO KOREA 2026","canonical_name":"tenstorrent","categories":["AI가속기","소프트웨어","AI가속기","고성능컴퓨팅","AI가속기","반도체장비"],"products":["AI 컴퓨팅 플랫폼","LLaMA 통합 솔루션","머신러닝 가속기","TT-QuietBox™ 2 (Blackhole™)","Blackhole™ ASIC","AI 워크스테이션","TT-QuietBox 2 (Blackhole)","Blackhole ASICs","TT-Forge","TT-Metalium"],"descriptions":"tenstorrent는 상상 속 실리콘을 현실로 만드는 기술을 제공하는 AI 컴퓨팅 회사다. LLaMA, ChatGPT, 데이터 분석, 칩 설계 등 다양한 AI 워크로드를 지원하는 통합 플랫폼을 전시하고 있다.\nTenstorrent는 AI 및 고성능 컴퓨팅을 위한 혁신적인 하드웨어 솔루션을 제공하는 회사다. TT-QuietBox™ 2는 Blackhole™ ASIC 기반의 고성능 AI 가속 워크스테이션으로, 데이터센터급 성능을 소형 폼팩터로 제공한다.\nTenstorrent는 TT-QuietBox 2 (Blackhole)라는 액체냉각식 AI 워크스테이션을 선보이며, 오픈소스 소프트웨어 스택과 함께 로컬 AI 컴퓨팅을 위한 다중칩 확장 솔루션을 제공한다.","tags":["AI 워크스테이션","AI 컴퓨팅","AI가속기","ASIC","BlockFP8","ChatGPT","DRAM","GPU","LLM","LLaMA","SIMT","TT-Forge","TT-Metalium","고성능컴퓨팅","데이터 분석","데이터센터","로컬 AI 컴퓨팅","머신러닝","생성형 AI","액체냉각","오픈소스","워크스테이션","음성-텍스트 변환","칩 설계"],"website":null,"contact_email":"sales@slim.co.kr","contact_phone":null,"page_numbers":[3,8,9],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/ai_expo_korea_2026_part2/page_003.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/ai_expo_korea_2026_part2.pdf","source_count":3},{"id":5,"exhibition_slug":"ai_expo_korea_2026","exhibition_name":"AI EXPO KOREA 2026","canonical_name":"시냅소프트","categories":["소프트웨어","문서 분석","소프트웨어","AI문서분석","AI 소프트웨어","LLM 플랫폼","음성분석 AI 소프트웨어","소프트웨어","소프트웨어","AI/문서처리","OCR","문서처리 소프트웨어","소프트웨어","문서관리 솔루션","소프트웨어","협업 도구"],"products":["Synap DocuAnalyzer","문서 구조 분석","이미지 분석","OCR 인식","데이터베이스 구축","DocuAnalyzer (문서 분석 AI)","LLM 모델 학습","대화형 AI 문답","업무 자동화(RPA)","디지털 아카이브","근거 문서 하이라이팅","맞춤형 LLM 연동","노코드 기반 에이전트 워크플로우","Synap Assistant","Synap DU","음성 기반 감정 분석","ASR(자동음성인식) 처리","화자 인식","화자 분류","다국어 음성 지원","타임라인 정보 제공","HTML5 웹 에디터","AI OCR 기능","문서 변환 (DOCX, XLSX, PPTX)","자동 생성 기능","강력한 문서 임포트/익스포트","엑셀 함수 및 도형 편집","AI OCR / 생성형 AI 답장","실시간 공동 편집 및 협업","PDFocus - PDF 변환/병합 솔루션","전자결재","E-mail","ECM","LMS","PDFocus - PDF 변환 및 보안 솔루션","무해화 (Sanitization)","이미지 PDF 변환","워터마크","암호 설정","사이냅 OCR IX","비정형 서식 내 핵심 데이터 추출","표인식 및 추출","다양한 객체 인식","민감정보 마스킹","품/템플릿 자동 생성","바로보기(ITS) - 문서 뷰어 기능","AI 어시스턴트 - 문서 분석 및 질의응답","문서 보안 기능 - 워터마크, 변환 결과 암호화","협업 시스템 - 문서 공유 및 협업 관리","홈페이지 - IT 환경 계층도 원클릭 접근","Synap Word","Synap Slide","Synap Cell","Synap Form","포탈서비스","클라우드","그룹웨어"],"descriptions":"Synap은 문서 구조 분석 전문 솔루션 제공업체로, Synap DocuAnalyzer를 통해 다양한 문서에서 포, 이미지 같은 시각적 정보와 복잡한 문서 구조를 정보로 분석하여 Markdown 및 XML 형식의 정형 데이터로 변환하는 디지털 문서 자산화 솔루션을 제공한다.\n시냅소프트는 AI 기반 문서 분석 및 처리 솔루션을 제공하는 회사로, 다양한 포맷의 문서를 자동으로 분석하고 구조화하는 DocuAnalyzer와 LLM 모델 학습, 대화형 AI 문답, RPA, 디지털 아카이브 등의 기술을 전시한다.\n시냅소프트는 AI 기반 문서 분석 및 LLM 연동 솔루션을 제공하는 회사로, 근거 문서 하이라이팅, 맞춤형 LLM 연동(ChatGPT, HyperCLOVA-X, LLaMA 등), 노코드 기반 에이전트 워크플로우 등의 핵심 기능을 통해 기업의 문서 처리 및 AI 자동화를 지원한다.\n시냅소프트는 AI 기반 음성 분석 솔루션을 제공하는 회사로, 음성 데이터에서 감정, 화자 정보, 내용 분석 등을 추출하는 기술을 보유하고 있습니다.\n사이냅 에디터는 AI OCR 기능과 생성형 AI 연동으로 콘텐츠 자동 생성을 지원하는 차세대 웹 에디터다. 오피스 문서 임포트 시 기본 이미지 내 텍스트 인식이 가능하며 다양한 문서 형식을 지원한다.\n시냅소프트는 문서 처리, AI OCR, 생성형 AI 기반 답장, 실시간 협업 기능을 제공하는 소프트웨어 솔루션 회사다. 강력한 문서 임포트/익스포트와 엑셀 함수 편집 기능을 특징으로 한다.\n사이냅의 PDFocus는 45여 종 다양한 포맷의 문서를 안전하게 PDF로 변환·병합하고, 위협 요소를 제거한 안전한 PDF로 재구성하여 향상된 문서 보안 경험을 제공하는 솔루션이다.\n시냅소프트의 PDFocus는 문서 및 HTML을 PDF로 변환하고, 이미지, 워터마크, 암호 설정 등 다양한 PDF 보안 및 편집 기능을 제공하는 솔루션이다.\n시냅소프트는 AI 기반 OCR 및 문서처리 솔루션을 제공하는 회사로, 사이냅 OCR IX를 통해 비정형 문서에서 데이터를 자동으로 추출하고 인식하는 기술을 선보인다.\n시냅소프트는 Simple, Smart, Secure 세 가지 특징을 갖춘 문서 뷰어 및 관리 솔루션을 제공한다. AI 기반 문서 분석, 보안, 협업 기능을 통해 기업의 문서 관리 효율성을 높인다.\n사이냅은 클라우드 기반의 스마트 문서작업 솔루션을 제공하는 회사로, AI 템플릿을 활용한 문서 작성, 프레젠테이션, 스프레드시트, 폼 등 다양한 문서 공동편집 및 협업 도구를 통해 안전하고 자유로운 문서작업을 실현한다.\n사이냅소프트는 진정한 협업 환경 구축을 위한 포탈, 클라우드, 그룹웨어, ECM 등의 통합 솔루션을 제공하는 기업이다.","tags":["AI","AI OCR","AI 어시스턴트","ASR","ChatGPT","DALL-E","ECM","Gemini","Gemma","HTML5","HyperCLOVA","HyperCLOVA-X","LLM","LLaMA","LMS","OCR","PDF 변환","PDF 솔루션","Qwen","RPA","감정분석","그룹웨어","데이터 구조화","데이터 추출","데이터베이스","디지털 변환","디지털 아카이브","디지털 전환","머신러닝","문서 변환","문서 보안","문서 분석","문서관리","문서분석","문서작업","문서처리","보안","뷰어 기술","빅데이터","생산성","생성형 AI","소프트웨어","에이전트","엔터프라이즈 소프트웨어","워크플로우","웹 에디터","웹픽스","음성기술","음성분석","이메일","자동화","자연어처리","전자결재","클라우드","포탈서비스","협업 도구","협업 솔루션","협업도구","화자인식"],"website":"https://www.synapsoft.co.kr/docuanalyzer","contact_email":"sales@synapsoft.co.kr","contact_phone":"02-2039-3781","page_numbers":[5,6,8,10,11,12,13,14,16,18,19,20],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/ai_expo_korea_2026_part1/page_005.png","has_qr":true,"qr_contents":["https://m.site.naver.com/1xq2f","http://m.site.naver.com/0xGDh","https://m.site.naver.com/1Ynt9"],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/ai_expo_korea_2026_part1.pdf","source_count":12},{"id":6,"exhibition_slug":"ai_expo_korea_2026","exhibition_name":"AI EXPO KOREA 2026","canonical_name":"ElevenLabs","categories":["AI음성인식","AI음성기술"],"products":["Scribe V2","음성 인식 AI","STT(Speech-to-Text) 모델","엔터티 인식","화자 분리 및 타임스탬프","ElevenAgents - 차세대 음성 AI 에이전트","음성 합성 (Text-to-Speech)","음성 인식 기술","CRM/CTI 연동","다국어 지원 (32개 언어)"],"descriptions":"IIElevenLabs는 2022년에 설립된 글로벌 AI 음성 기술 기업으로, Scribe V2는 차세대 음성 인식(STT) 모델로 업계 최고 수준의 정확도를 구현한 음성 인식 AI입니다.\nElevenLabs는 2022년에 설립된 글로벌 AI 음성 기술 기업으로, 음성 AI 연구 및 기술 분야를 선도하고 있습니다. Fortune 500 기업의 75% 이상이 사용하는 차세대 음성 AI 에이전트 'ElevenAgents'를 전시합니다.","tags":["AI","AI에이전트","AI음성기술","CRM연동","STT","다국어지원","엔터티인식","엔터프라이즈보안","엔터프라이즈솔루션","음성인식","음성합성","자동음성인식","자연언어처리","화자분리"],"website":"https://elevenlabs.io/ko","contact_email":null,"contact_phone":null,"page_numbers":[10,11],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/ai_expo_korea_2026_part2/page_010.png","has_qr":true,"qr_contents":["https://elevenlabs.io/ko/contact-sales"],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/ai_expo_korea_2026_part2.pdf","source_count":2},{"id":7,"exhibition_slug":"ai_expo_korea_2026","exhibition_name":"AI EXPO KOREA 2026","canonical_name":"KB라이프","categories":["금융서비스","시니어 플랫폼","헬스케어","건강관리 AI 서비스"],"products":["KB골든라이프 시니어 플랫폼","노후자금 관리 서비스","건강관리 서비스","치매/요양 관리 서비스","제휴혜택 서비스","노무자금 관리 서비스","건강알리미 매일메일","시니어케어 전문가 상담","AI 기반 건강관리 플랫폼"],"descriptions":"KB라이프는 시니어 고객을 위한 통합 디지털 플랫폼 'KB골든라이프'를 선보인다. 노후자금 관리, 건강관리, 치매/요양 대비, 제휴혜택 등 시니어 생활의 모든 영역을 지원하는 원스톱 서비스를 제공한다.\nKB라이프는 AI 기술을 활용한 개인 맞춤형 건강관리 및 노후 자산관리 서비스를 제공하는 회사다. 노무자금 관리, 건강알리미, 시니어케어 등 다양한 디지털 헬스케어 솔루션을 전시하고 있다.","tags":["AI","개인맞춤형 서비스","건강관리","금융서비스","노후관리","디지털 의료","디지털플랫폼","시니어","시니어 케어","핀테크","헬스케어"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[14,15],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/ai_expo_korea_2026_part2/page_014.png","has_qr":true,"qr_contents":["m.kbgoldenlife.co.kr"],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/ai_expo_korea_2026_part2.pdf","source_count":2},{"id":8,"exhibition_slug":"ai_expo_korea_2026","exhibition_name":"AI EXPO KOREA 2026","canonical_name":"Dify","categories":["AI 워크플로우","소프트웨어","AI소프트웨어","AI워크플로우"],"products":["Production-Ready Agentic AI Workflow","AI 워크플로우 플랫폼","Agentic AI Workflow","AI 오케스트레이터","생성형 AI 서비스 플랫폼"],"descriptions":"Dify는 프로덕션 준비가 완료된 에이전틱 AI 워크플로우를 제공하는 회사로, 가장 빠른 AI 도입을 경험하고 배울 수 있는 솔루션을 제시한다.\nDify는 아이디어만으로 설계하는 에이전틱 워크플로우의 강력함을 확현히 다른 AI를 경험하게 해주는 생성형 AI 서비스 플랫폼이다. 최신 LLM 기반 AI 오케스트레이터로 복잡한 API 연결과 백엔드 프로토타입 작업을 단순화하여 빠른 서비스 개발을 지원한다.","tags":["AI","AI 도입","AI오케스트레이터","AI워크플로우","LLM","생성형AI","소프트웨어","에이전틱 AI","에이전틱AI","워크플로우"],"website":null,"contact_email":null,"contact_phone":null,"page_numbers":[22,23],"page_image_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets_pages/ai_expo_korea_2026_part1/page_022.png","has_qr":false,"qr_contents":[],"pdf_url":"file:///C:/Users/leoat/Documents/Claude/Projects/%EB%B0%95%EB%9E%8C%ED%9A%8C%20%EC%A0%95%EB%A6%AC%20%EB%85%B8%ED%8A%B8/data/pamphlets/ai_expo_korea_2026_part1.pdf","source_count":2}],"stats":{"total_booths":26,"total_exhibitions":3,"by_exhibition":{"semicon_korea_2026":11,"wis_2026":7,"ai_expo_korea_2026":8},"top_tags":[{"name":"AI","count":7},{"name":"반도체장비","count":6},{"name":"자동화","count":5},{"name":"반도체","count":5},{"name":"소프트웨어","count":5}],"with_qr":4},"exported_at":"2026-05-11 16:34"}
+</script>
+
+<!-- ───── 앱 스크립트 ───── -->
+<script>
+(function() {
+"use strict";
+
+// ── 데이터 로드 ──────────────────────────────────────────────────────────────
+const RAW = JSON.parse(document.getElementById("data").textContent);
+const { exhibitions, booths, stats, exported_at } = RAW;
+
+// 박람회 색상 맵
+const EXH_COLORS = {"semicon_korea_2026": {"bg": "#FFF4E6", "border": "#E8770D", "badge_bg": "#E8770D", "badge_text": "#FFFFFF", "label": "SEMICON"}, "wis_2026": {"bg": "#E8F4FF", "border": "#0E6FBC", "badge_bg": "#0E6FBC", "badge_text": "#FFFFFF", "label": "WIS"}, "ai_expo_korea_2026": {"bg": "#F0FFE8", "border": "#3FA628", "badge_bg": "#3FA628", "badge_text": "#FFFFFF", "label": "AI EXPO"}};
+
+function getColor(slug) {
+  return EXH_COLORS[slug] || { bg:"#F8F8F8", border:"#888", badge_bg:"#888", badge_text:"#fff", label:"기타" };
+}
+
+// ── 상태 ─────────────────────────────────────────────────────────────────────
+let searchQuery = "";
+let activeExhibitions = new Set();   // 비면 전체
+let activeCategories = new Set();    // 비면 전체
+let activeTags = new Set();          // 비면 전체
+let sortMode = "default";
+let debounceTimer = null;
+
+// ── 초기화 ───────────────────────────────────────────────────────────────────
+window.addEventListener("DOMContentLoaded", init);
+
+function init() {
+  // 헤더 메타
+  document.getElementById("header-meta").textContent =
+    "최종 export: " + (exported_at || "—") + " · 3개 박람회";
+  document.getElementById("total-count").textContent = stats.total_booths;
+
+  buildExhibitionFilters();
+  buildCategoryFilters();
+  buildTagChips();
+  buildStatsPanel();
+  renderCards();
+
+  // 이벤트
+  const si = document.getElementById("search-input");
+  if (si) si.addEventListener("input", onSearchInput);
+
+  const ssm = document.getElementById("search-input-mobile");
+  if (ssm) ssm.addEventListener("input", onSearchInput);
+
+  document.getElementById("sort-select")?.addEventListener("change", e => {
+    sortMode = e.target.value;
+    renderCards();
+  });
+
+  // 키보드 단축키
+  document.addEventListener("keydown", handleKeydown);
+
+  // 모바일 사이드바 토글
+  document.getElementById("mobile-filter-btn")?.addEventListener("click", () => {
+    const c = document.getElementById("mobile-sidebar-content");
+    const t = document.getElementById("sidebar-toggle");
+    c.classList.toggle("hidden");
+    t.classList.toggle("open");
+  });
+}
+
+// ── 필터 빌드 ─────────────────────────────────────────────────────────────────
+
+function buildExhibitionFilters() {
+  const pairs = [
+    ["exhibition-filters", "exhibition-filters-mobile"],
+  ];
+  for (const [deskId, mobileId] of [[,"exhibition-filters"], [,"exhibition-filters-mobile"]]) {
+    // skip
+  }
+  _buildExhFilters("exhibition-filters");
+  _buildExhFilters("exhibition-filters-mobile");
+}
+
+function _buildExhFilters(containerId) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = "";
+  exhibitions.forEach(exh => {
+    const color = getColor(exh.slug);
+    const cnt = stats.by_exhibition[exh.slug] || 0;
+    const label = document.createElement("label");
+    label.className = "flex items-center gap-2 text-sm cursor-pointer select-none";
+    label.innerHTML = `
+      <input type="checkbox" class="filter-check exhibition-check rounded"
+        data-slug="${exh.slug}" />
+      <span class="flex-1 text-gray-700">${exh.name.split("(")[0].trim()}</span>
+      <span class="text-xs text-gray-400 font-mono">${cnt}</span>
+    `;
+    label.querySelector("input").addEventListener("change", onExhibitionChange);
+    el.appendChild(label);
+  });
+}
+
+function buildCategoryFilters() {
+  // 전체 카테고리 수집
+  const catCount = {};
+  booths.forEach(b => {
+    b.categories.forEach(c => {
+      catCount[c] = (catCount[c] || 0) + 1;
+    });
+  });
+  const sorted = Object.entries(catCount).sort((a,b) => b[1]-a[1]);
+  _buildCatFilters("category-filters", sorted);
+  _buildCatFilters("category-filters-mobile", sorted);
+}
+
+function _buildCatFilters(containerId, sorted) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = "";
+  const top = sorted.slice(0, 12);
+  top.forEach(([cat, cnt]) => {
+    const label = document.createElement("label");
+    label.className = "flex items-center gap-2 text-sm cursor-pointer select-none";
+    label.innerHTML = `
+      <input type="checkbox" class="filter-check category-check rounded"
+        data-cat="${cat}" />
+      <span class="flex-1 text-gray-700 truncate" title="${cat}">${cat}</span>
+      <span class="text-xs text-gray-400 font-mono">${cnt}</span>
+    `;
+    label.querySelector("input").addEventListener("change", onCategoryChange);
+    el.appendChild(label);
+  });
+}
+
+function buildTagChips() {
+  _buildTagChips("tag-chips");
+  _buildTagChips("tag-chips-mobile");
+}
+
+function _buildTagChips(containerId) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+  el.innerHTML = "";
+  stats.top_tags.forEach(t => {
+    const chip = document.createElement("button");
+    chip.className = "tag-chip px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-blue-100 hover:text-blue-700";
+    chip.dataset.tag = t.name;
+    chip.textContent = `#${t.name}`;
+    chip.addEventListener("click", () => onTagToggle(t.name));
+    el.appendChild(chip);
+  });
+}
+
+function buildStatsPanel() {
+  _buildStatsPanel("stats-panel");
+  _buildStatsPanel("stats-panel-mobile");
+}
+
+function _buildStatsPanel(containerId) {
+  const el = document.getElementById(containerId);
+  if (!el) return;
+
+  const maxCnt = Math.max(...Object.values(stats.by_exhibition), 1);
+
+  // 박람회별 막대 차트
+  const barHtml = exhibitions.map(exh => {
+    const cnt = stats.by_exhibition[exh.slug] || 0;
+    const pct = Math.round(cnt / maxCnt * 100);
+    const color = getColor(exh.slug);
+    const shortName = color.label;
+    return `
+      <div>
+        <div class="flex justify-between text-xs mb-1">
+          <span class="text-gray-600 font-medium">${shortName}</span>
+          <span class="text-gray-400">${cnt}</span>
+        </div>
+        <div class="h-2 bg-gray-100 rounded-full overflow-hidden">
+          <div class="stat-bar h-full rounded-full" style="width:${pct}%;background:${color.badge_bg}"></div>
+        </div>
+      </div>
+    `;
+  }).join("");
+
+  // QR 통계
+  const qrHtml = `
+    <div class="flex items-center justify-between text-sm pt-1 border-t border-gray-100">
+      <span class="text-gray-600">📱 QR 보유</span>
+      <span class="font-semibold text-gray-700">${stats.with_qr}개</span>
+    </div>
+  `;
+
+  el.innerHTML = barHtml + qrHtml;
+}
+
+// ── 이벤트 핸들러 ─────────────────────────────────────────────────────────────
+
+function onSearchInput(e) {
+  clearTimeout(debounceTimer);
+  const val = (e.target.value || "").trim();
+  // sync both inputs
+  const si = document.getElementById("search-input");
+  const ssm = document.getElementById("search-input-mobile");
+  if (si && si !== e.target) si.value = e.target.value;
+  if (ssm && ssm !== e.target) ssm.value = e.target.value;
+  debounceTimer = setTimeout(() => {
+    searchQuery = val.toLowerCase();
+    renderCards();
+  }, 200);
+}
+
+function onExhibitionChange() {
+  activeExhibitions.clear();
+  document.querySelectorAll(".exhibition-check:checked").forEach(cb => {
+    activeExhibitions.add(cb.dataset.slug);
+  });
+  // sync desktop ↔ mobile checkboxes
+  document.querySelectorAll(".exhibition-check").forEach(cb => {
+    const slug = cb.dataset.slug;
+    cb.checked = activeExhibitions.has(slug);
+  });
+  renderCards();
+}
+
+function onCategoryChange() {
+  activeCategories.clear();
+  document.querySelectorAll(".category-check:checked").forEach(cb => {
+    activeCategories.add(cb.dataset.cat);
+  });
+  document.querySelectorAll(".category-check").forEach(cb => {
+    cb.checked = activeCategories.has(cb.dataset.cat);
+  });
+  renderCards();
+}
+
+function onTagToggle(tagName) {
+  if (activeTags.has(tagName)) {
+    activeTags.delete(tagName);
+  } else {
+    activeTags.add(tagName);
+  }
+  // 칩 UI 업데이트
+  document.querySelectorAll(".tag-chip").forEach(chip => {
+    const active = activeTags.has(chip.dataset.tag);
+    chip.classList.toggle("bg-blue-600", active);
+    chip.classList.toggle("text-white", active);
+    chip.classList.toggle("bg-gray-100", !active);
+    chip.classList.toggle("text-gray-600", !active);
+  });
+  renderCards();
+}
+
+function handleKeydown(e) {
+  // / 키 → 검색 포커스
+  if (e.key === "/" && document.activeElement.tagName !== "INPUT") {
+    e.preventDefault();
+    document.getElementById("search-input")?.focus();
+  }
+  // Esc → 모달 닫기 또는 검색 초기화
+  if (e.key === "Escape") {
+    const backdrop = document.getElementById("modal-backdrop");
+    if (!backdrop.classList.contains("hidden")) {
+      closeModal();
+    } else {
+      const si = document.getElementById("search-input");
+      if (si && si.value) {
+        si.value = "";
+        searchQuery = "";
+        renderCards();
+      }
+    }
+  }
+}
+
+window.resetAllFilters = function() {
+  searchQuery = "";
+  activeExhibitions.clear();
+  activeCategories.clear();
+  activeTags.clear();
+
+  const si = document.getElementById("search-input");
+  if (si) si.value = "";
+  const ssm = document.getElementById("search-input-mobile");
+  if (ssm) ssm.value = "";
+
+  document.querySelectorAll(".exhibition-check").forEach(cb => cb.checked = false);
+  document.querySelectorAll(".category-check").forEach(cb => cb.checked = false);
+  document.querySelectorAll(".tag-chip").forEach(chip => {
+    chip.classList.remove("bg-blue-600", "text-white");
+    chip.classList.add("bg-gray-100", "text-gray-600");
+  });
+  renderCards();
+};
+
+// ── 필터링 & 정렬 ─────────────────────────────────────────────────────────────
+
+function matchesSearch(booth) {
+  if (!searchQuery) return true;
+  const haystack = [
+    booth.canonical_name,
+    ...booth.categories,
+    ...booth.products,
+    booth.descriptions,
+    ...booth.tags,
+  ].join(" ").toLowerCase();
+  return haystack.includes(searchQuery);
+}
+
+function matchesExhibition(booth) {
+  if (activeExhibitions.size === 0) return true;
+  return activeExhibitions.has(booth.exhibition_slug);
+}
+
+function matchesCategory(booth) {
+  if (activeCategories.size === 0) return true;
+  return booth.categories.some(c => activeCategories.has(c));
+}
+
+function matchesTags(booth) {
+  if (activeTags.size === 0) return true;
+  return booth.tags.some(t => activeTags.has(t));
+}
+
+function getFilteredSorted() {
+  let result = booths.filter(b =>
+    matchesSearch(b) && matchesExhibition(b) && matchesCategory(b) && matchesTags(b)
+  );
+
+  switch (sortMode) {
+    case "name":
+      result.sort((a,b) => a.canonical_name.localeCompare(b.canonical_name, "ko"));
+      break;
+    case "pages_desc":
+      result.sort((a,b) => (b.page_numbers.length - a.page_numbers.length));
+      break;
+    case "qr_first":
+      result.sort((a,b) => (b.has_qr ? 1 : 0) - (a.has_qr ? 1 : 0));
+      break;
+    default:
+      // 기본: exhibition_id (exhibitions 순서) + 첫 페이지 번호
+      result.sort((a,b) => {
+        const ea = exhibitions.findIndex(e => e.slug === a.exhibition_slug);
+        const eb = exhibitions.findIndex(e => e.slug === b.exhibition_slug);
+        if (ea !== eb) return ea - eb;
+        const pa = a.page_numbers[0] ?? 999;
+        const pb = b.page_numbers[0] ?? 999;
+        return pa - pb;
+      });
+  }
+  return result;
+}
+
+// ── 카드 렌더링 ───────────────────────────────────────────────────────────────
+
+function renderCards() {
+  const grid = document.getElementById("card-grid");
+  const emptyState = document.getElementById("empty-state");
+  const filtered = getFilteredSorted();
+
+  document.getElementById("visible-count").textContent = filtered.length;
+
+  if (filtered.length === 0) {
+    grid.innerHTML = "";
+    emptyState.classList.remove("hidden");
+    return;
+  }
+  emptyState.classList.add("hidden");
+
+  grid.innerHTML = filtered.map(b => makeCardHTML(b)).join("");
+
+  // 클릭 이벤트 바인딩
+  grid.querySelectorAll(".booth-card").forEach(card => {
+    card.addEventListener("click", () => {
+      const id = parseInt(card.dataset.id);
+      const booth = booths.find(b => b.id === id);
+      if (booth) openModal(booth);
+    });
+  });
+}
+
+function makeCardHTML(booth) {
+  const color = getColor(booth.exhibition_slug);
+  const qrBadge = booth.has_qr
+    ? `<span title="QR 코드 있음" class="ml-1 text-sm">📱</span>` : "";
+  const catText = booth.categories.slice(0,2).join(" · ") || "미분류";
+  const tagChips = booth.tags.slice(0,4).map(t =>
+    `<span class="px-1.5 py-0.5 rounded-full text-xs font-medium" style="background:#f1f5f9;color:#475569">#${t}</span>`
+  ).join("");
+  const pagesText = booth.page_numbers.length > 0
+    ? `p.${booth.page_numbers.join(", ")}` : "";
+  const srcCnt = booth.source_count > 1
+    ? `<span class="text-xs text-gray-300 ml-1">(${booth.source_count}페이지)</span>` : "";
+
+  return `
+    <div class="booth-card bg-white rounded-xl border-l-4 shadow-sm cursor-pointer overflow-hidden"
+      style="border-left-color:${color.border};background:${color.bg}"
+      data-id="${booth.id}" tabindex="0" role="button"
+      aria-label="${booth.canonical_name} 상세 보기"
+      onkeydown="if(event.key==='Enter'||event.key===' ')this.click()">
+      <!-- 색상 막대 + 뱃지 -->
+      <div class="px-4 pt-3 pb-2 flex items-center gap-2">
+        <span class="px-2 py-0.5 rounded-full text-xs font-bold"
+          style="background:${color.badge_bg};color:${color.badge_text}">${color.label}</span>
+        ${qrBadge}
+      </div>
+      <!-- 회사명 + 카테고리 -->
+      <div class="px-4 pb-2">
+        <h3 class="font-bold text-gray-900 text-base leading-snug line-clamp-1"
+          title="${booth.canonical_name}">${booth.canonical_name}</h3>
+        <p class="text-xs text-gray-500 mt-0.5 line-clamp-1">${catText}</p>
+      </div>
+      <!-- 태그 칩 -->
+      ${tagChips ? `<div class="px-4 pb-2 flex flex-wrap gap-1">${tagChips}</div>` : ""}
+      <!-- 페이지 번호 -->
+      ${pagesText ? `<div class="px-4 pb-3 text-xs text-gray-400">${pagesText}${srcCnt}</div>` : ""}
+    </div>
+  `;
+}
+
+// ── 모달 ──────────────────────────────────────────────────────────────────────
+
+function openModal(booth) {
+  const color = getColor(booth.exhibition_slug);
+  const backdrop = document.getElementById("modal-backdrop");
+
+  // 뱃지
+  const badge = document.getElementById("modal-badge");
+  badge.textContent = color.label;
+  badge.style.background = color.badge_bg;
+  badge.style.color = color.badge_text;
+
+  // 제목
+  document.getElementById("modal-title").innerHTML =
+    `${booth.canonical_name} ${booth.has_qr ? '<span title="QR 있음">📱</span>' : ""}`;
+
+  // 서브타이틀
+  const pagesStr = booth.page_numbers.length ? ` · p.${booth.page_numbers.join(", ")}` : "";
+  document.getElementById("modal-subtitle").textContent =
+    `${booth.exhibition_name}${pagesStr}`;
+
+  // 본문 빌드
+  const body = document.getElementById("modal-body");
+  body.innerHTML = buildModalBody(booth, color);
+
+  backdrop.classList.remove("hidden");
+  document.body.style.overflow = "hidden";
+
+  // Esc 포커스
+  document.getElementById("modal-panel")?.focus();
+}
+
+function buildModalBody(booth, color) {
+  let html = "";
+
+  // 카테고리
+  if (booth.categories.length) {
+    html += `
+      <div>
+        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-1">카테고리</p>
+        <p class="text-sm text-gray-700">${booth.categories.join(" / ")}</p>
+      </div>
+    `;
+  }
+
+  // 핵심 제품
+  if (booth.products.length) {
+    html += `
+      <div>
+        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">📦 핵심 제품</p>
+        <ul class="space-y-1">
+          ${booth.products.map(p => `<li class="text-sm text-gray-700 flex gap-2"><span class="text-gray-300 flex-shrink-0">•</span>${p}</li>`).join("")}
+        </ul>
+      </div>
+    `;
+  }
+
+  // 설명
+  if (booth.descriptions && booth.descriptions.trim()) {
+    const desc = booth.descriptions.trim();
+    html += `
+      <div>
+        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">📝 설명</p>
+        <p class="text-sm text-gray-700 leading-relaxed whitespace-pre-line">${desc}</p>
+      </div>
+    `;
+  }
+
+  // 태그
+  if (booth.tags.length) {
+    const chips = booth.tags.map(t =>
+      `<button class="tag-chip px-2.5 py-1 rounded-full text-xs font-medium bg-gray-100 text-gray-600 hover:bg-blue-100 hover:text-blue-700"
+        onclick="filterByTag('${t}')">#${t}</button>`
+    ).join("");
+    html += `
+      <div>
+        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">🏷️ 태그</p>
+        <div class="flex flex-wrap gap-1.5">${chips}</div>
+      </div>
+    `;
+  }
+
+  // 연락처
+  const hasContact = booth.website || booth.contact_email || booth.contact_phone;
+  if (hasContact) {
+    let contactHtml = "";
+    if (booth.website) {
+      contactHtml += `<div class="flex gap-2 text-sm">
+        <span class="text-gray-400 w-16 flex-shrink-0">웹사이트</span>
+        <a href="${booth.website}" target="_blank" rel="noopener"
+          class="text-blue-600 hover:underline break-all">${booth.website}</a>
+      </div>`;
+    }
+    if (booth.contact_email) {
+      contactHtml += `<div class="flex gap-2 text-sm">
+        <span class="text-gray-400 w-16 flex-shrink-0">이메일</span>
+        <a href="mailto:${booth.contact_email}" class="text-blue-600 hover:underline">${booth.contact_email}</a>
+      </div>`;
+    }
+    if (booth.contact_phone) {
+      contactHtml += `<div class="flex gap-2 text-sm">
+        <span class="text-gray-400 w-16 flex-shrink-0">전화</span>
+        <span class="text-gray-700">${booth.contact_phone}</span>
+      </div>`;
+    }
+    html += `
+      <div>
+        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">🔗 연락처</p>
+        <div class="space-y-1">${contactHtml}</div>
+      </div>
+    `;
+  }
+
+  // QR 코드 내용
+  if (booth.has_qr && booth.qr_contents.length) {
+    const qrLinks = booth.qr_contents.map(qr => {
+      const isUrl = qr.startsWith("http://") || qr.startsWith("https://");
+      return isUrl
+        ? `<a href="${qr}" target="_blank" rel="noopener"
+             class="text-blue-600 hover:underline text-sm break-all">• ${qr}</a>`
+        : `<span class="text-sm text-gray-700">• ${qr}</span>`;
+    }).join('<br/>');
+    html += `
+      <div>
+        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">📱 QR 코드</p>
+        <div class="space-y-1">${qrLinks}</div>
+      </div>
+    `;
+  }
+
+  // 원본 페이지 이미지
+  if (booth.page_image_url) {
+    const pageNums = booth.page_numbers;
+    html += `
+      <div>
+        <p class="text-xs font-semibold text-gray-400 uppercase tracking-wide mb-2">📄 원본 페이지</p>
+        <div class="flex flex-wrap gap-2">
+          <a href="${booth.page_image_url}" target="_blank" rel="noopener"
+            title="클릭하면 새 탭에서 큰 이미지 열림">
+            <img src="${booth.page_image_url}" alt="page_${pageNums[0] || '?'}"
+              class="thumb-img h-32 rounded-lg border border-gray-200 shadow-sm object-cover cursor-zoom-in"
+              loading="lazy"
+              onerror="this.parentElement.style.display='none'" />
+          </a>
+        </div>
+        <p class="text-xs text-gray-400 mt-1">페이지 ${pageNums.join(", ")}</p>
+      </div>
+    `;
+  }
+
+  // 원본 PDF
+  if (booth.pdf_url) {
+    const pdfName = booth.pdf_url.split("/").pop()?.split("?")[0] || "PDF";
+    html += `
+      <div class="border-t border-gray-100 pt-4">
+        <a href="${booth.pdf_url}" target="_blank" rel="noopener"
+          class="inline-flex items-center gap-2 text-sm text-gray-500 hover:text-blue-600 transition-colors">
+          📁 원본 PDF: ${decodeURIComponent(pdfName)}
+        </a>
+      </div>
+    `;
+  }
+
+  return html;
+}
+
+window.closeModal = function(e) {
+  if (e && e.target !== document.getElementById("modal-backdrop")) return;
+  document.getElementById("modal-backdrop").classList.add("hidden");
+  document.body.style.overflow = "";
+};
+
+// 모달에서 태그 클릭 → 필터 적용 후 닫기
+window.filterByTag = function(tagName) {
+  closeModal();
+  onTagToggle(tagName);
+  // 사이드바가 모바일이면 열기
+  const msc = document.getElementById("mobile-sidebar-content");
+  if (msc && msc.classList.contains("hidden")) {
+    msc.classList.remove("hidden");
+    document.getElementById("sidebar-toggle")?.classList.add("open");
+  }
+};
+
+}());
+</script>
+
+</body>
+</html>
